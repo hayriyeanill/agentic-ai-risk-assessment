@@ -1,0 +1,6 @@
+{
+  "name": "Agentic AI Risk Matrix Generator",
+  "description": "An AI-powered workflow application that analyzes enterprise process maps in five stages to build an Agentic AI Risk–Control–Action Matrix.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
