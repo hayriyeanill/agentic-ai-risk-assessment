@@ -21,11 +21,13 @@ import type {
   UploadedProcessDocument,
 } from '../types/workflow';
 import {
-  exportMatrixToCsv,
+  exportStageCsv,
+  exportStageMarkdown,
   hasStageOutputContent,
   serializeOutputForNextStage,
 } from '../utils/documentUtils';
 import { DynamicOutputEditor } from './DynamicOutputEditor';
+import { FormattedContent } from './FormattedContent';
 
 interface StageWorkspaceProps {
   stage: StageState;
@@ -35,9 +37,61 @@ interface StageWorkspaceProps {
   onResetPromptToConfig: (stageId: StageId) => void;
   onRunStage: (stageId: StageId, isRegenerate: boolean) => void;
   onUpdateOutput: (stageId: StageId, nextOutput: StageOutputPayload) => void;
+  onChangeOutputMode: (
+    stageId: StageId,
+    nextMode: 'text' | 'table',
+    isSecondary?: boolean
+  ) => void;
   onApproveAndContinue: (stageId: StageId) => void;
   onJumpToStage: (stageId: StageId) => void;
 }
+
+const STAGE_EXPORT_META: Record<
+  StageId,
+  {
+    buttonLabel: string;
+    fileName: string;
+    headingTitle: string;
+    format: 'md' | 'csv';
+    successMessage: string;
+  }
+> = {
+  1: {
+    buttonLabel: 'Export Markdown (.md)',
+    fileName: 'stage_1_scenario_definition',
+    headingTitle: 'Stage 1 — Scenario Definition',
+    format: 'md',
+    successMessage: 'Scenario Definition has been downloaded as Markdown (.md).',
+  },
+  2: {
+    buttonLabel: 'Export CSV (.csv)',
+    fileName: 'stage_2_scenario_metadata_card',
+    headingTitle: 'Stage 2 — Scenario Metadata Card',
+    format: 'csv',
+    successMessage: 'Scenario Metadata Card has been downloaded as CSV (.csv).',
+  },
+  3: {
+    buttonLabel: 'Export CSV (.csv)',
+    fileName: 'stage_3_risk_register',
+    headingTitle: 'Stage 3 — Risk Register',
+    format: 'csv',
+    successMessage: 'Risk Register has been downloaded as CSV (.csv).',
+  },
+  4: {
+    buttonLabel: 'Export CSV (.csv)',
+    fileName: 'stage_4_risk_control_matrix',
+    headingTitle: 'Stage 4 — Risk–Control–Action Matrix',
+    format: 'csv',
+    successMessage: 'Risk–Control–Action Matrix has been downloaded as CSV (.csv).',
+  },
+  5: {
+    buttonLabel: 'Export Markdown (.md)',
+    fileName: 'stage_5_validation_report',
+    headingTitle: 'Stage 5 — Validation Report',
+    format: 'md',
+    successMessage: 'Validation Report has been downloaded as Markdown (.md).',
+  },
+};
 
 export function StageWorkspace({
   stage,
@@ -47,17 +101,18 @@ export function StageWorkspace({
   onResetPromptToConfig,
   onRunStage,
   onUpdateOutput,
+  onChangeOutputMode,
   onApproveAndContinue,
   onJumpToStage,
 }: StageWorkspaceProps) {
   const config = STAGE_PROMPTS_CONFIG[stage.id];
   const [isEditingOutput, setIsEditingOutput] = useState(false);
   const [showFullInputPreview, setShowFullInputPreview] = useState(true);
-  const [csvFeedback, setCsvFeedback] = useState<string | null>(null);
+  const [exportFeedback, setExportFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     setIsEditingOutput(false);
-    setCsvFeedback(null);
+    setExportFeedback(null);
   }, [stage.id]);
 
   // Check required upstream stages defined in STAGE_PROMPTS_CONFIG[stage.id].requiredUpstreamStageIds
@@ -74,9 +129,10 @@ export function StageWorkspace({
   const isRunning = stage.status === 'running';
   const hasPrompt = stage.prompt.trim().length > 0;
   const hasOutput = hasStageOutputContent(stage.output, config.isDualOutput);
+  const isApproved = stage.status === 'approved' && Boolean(stage.approvedOutput);
 
   const handlePrimaryModeChange = (mode: 'text' | 'table') => {
-    onUpdateOutput(stage.id, { ...stage.output, mode });
+    onChangeOutputMode(stage.id, mode, false);
   };
 
   const handlePrimaryTextChange = (text: string) => {
@@ -104,7 +160,7 @@ export function StageWorkspace({
   };
 
   const handleSecondaryModeChange = (secondaryMode: 'text' | 'table') => {
-    onUpdateOutput(stage.id, { ...stage.output, secondaryMode });
+    onChangeOutputMode(stage.id, secondaryMode, true);
   };
 
   const handleSecondaryTextChange = (secondaryText: string) => {
@@ -131,19 +187,73 @@ export function StageWorkspace({
     });
   };
 
-  const handleExportCsv = () => {
-    const exported = exportMatrixToCsv(
-      stage.output.secondaryTable ?? { columns: [], rows: [] },
-      stage.output.secondaryText ?? '',
-      'revised_risk_control_matrix'
+  const showFeedback = (message: string) => {
+    setExportFeedback(message);
+    setTimeout(() => setExportFeedback(null), 4000);
+  };
+
+  const handleExportPrimary = () => {
+    if (!isApproved || !stage.approvedOutput) {
+      showFeedback('Please approve this stage before exporting.');
+      return;
+    }
+
+    const meta = STAGE_EXPORT_META[stage.id];
+    const exported =
+      meta.format === 'md'
+        ? exportStageMarkdown(stage.approvedOutput, meta.headingTitle, meta.fileName)
+        : exportStageCsv(stage.approvedOutput, meta.fileName, false);
+
+    if (!exported) {
+      showFeedback('There is no approved output data available to export yet.');
+    } else {
+      showFeedback(meta.successMessage);
+    }
+  };
+
+  const handleExportStage5MatrixCsv = () => {
+    if (!isApproved || !stage.approvedOutput) {
+      showFeedback('Please approve Stage 5 before exporting.');
+      return;
+    }
+
+    const exported = exportStageCsv(
+      stage.approvedOutput,
+      'stage_5_revised_risk_control_matrix',
+      true
     );
     if (!exported) {
-      setCsvFeedback('There is no matrix data available to export yet.');
+      showFeedback('There is no approved matrix data available to export yet.');
     } else {
-      setCsvFeedback('Revised Risk Control Matrix has been downloaded as CSV.');
+      showFeedback('Revised Risk Control Matrix has been downloaded as CSV (.csv).');
     }
-    setTimeout(() => setCsvFeedback(null), 4000);
   };
+
+  const primaryMeta = STAGE_EXPORT_META[stage.id];
+
+  const renderExportButton = (
+    label: string,
+    onClick: () => void,
+    disabledTitle = 'Approve this stage to export the finalized output'
+  ) => (
+    <div className="flex items-center gap-2">
+      {!isApproved && hasOutput && (
+        <span className="text-[11px] text-slate-500 hidden sm:inline">
+          Approve to export
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={!isApproved || isRunning}
+        title={isApproved ? label : disabledTitle}
+        className="px-3 py-1.5 text-xs font-semibold rounded-md bg-[#0F2547] text-white hover:bg-[#163360] disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+      >
+        <Download className="h-3.5 w-3.5" />
+        <span>{label}</span>
+      </button>
+    </div>
+  );
 
   return (
     <section
@@ -296,8 +406,14 @@ export function StageWorkspace({
                             Approved
                           </span>
                         </div>
-                        <div className="bg-white border border-[#BFDBFE] rounded-md p-3.5 max-h-48 overflow-y-auto text-xs text-slate-800 whitespace-pre-wrap leading-relaxed font-mono">
-                          {serialized || '(Empty approved output)'}
+                        <div className="bg-white border border-[#BFDBFE] rounded-md p-3.5 max-h-56 overflow-y-auto">
+                          {serialized ? (
+                            <FormattedContent content={serialized} variant="notes" />
+                          ) : (
+                            <span className="text-xs text-slate-400">
+                              (Empty approved output)
+                            </span>
+                          )}
                         </div>
                       </div>
                     );
@@ -474,6 +590,12 @@ export function StageWorkspace({
             )}
           </div>
 
+          {exportFeedback && (
+            <div className="rounded-md border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-2.5 text-xs font-medium text-[#166534]">
+              {exportFeedback}
+            </div>
+          )}
+
           {isRunning ? (
             <div className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/60 p-8 flex flex-col items-center justify-center gap-3">
               <Loader2 className="h-7 w-7 text-[#1E3A8A] animate-spin" />
@@ -485,14 +607,8 @@ export function StageWorkspace({
               </p>
             </div>
           ) : config.isDualOutput ? (
-            /* Stage 5: Output 1 — Validation Report & Output 2 — Revised Risk Control Matrix */
+            /* Stage 5: Output 1 — Validation Report (.md) & Output 2 — Revised Risk Control Matrix (.csv) */
             <div className="space-y-5">
-              {csvFeedback && (
-                <div className="rounded-md border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-2.5 text-xs font-medium text-[#166534]">
-                  {csvFeedback}
-                </div>
-              )}
-
               {/* Output 1: Validation Report */}
               <DynamicOutputEditor
                 title={config.outputSectionTitle}
@@ -506,6 +622,10 @@ export function StageWorkspace({
                 onChangeText={handlePrimaryTextChange}
                 onChangeTable={handlePrimaryTableChange}
                 onChangeNotes={handlePrimaryNotesChange}
+                headerActionSlot={renderExportButton(
+                  primaryMeta.buttonLabel,
+                  handleExportPrimary
+                )}
               />
 
               {/* Output 2: Revised Risk Control Matrix + CSV Export */}
@@ -524,20 +644,14 @@ export function StageWorkspace({
                 onChangeText={handleSecondaryTextChange}
                 onChangeTable={handleSecondaryTableChange}
                 onChangeNotes={handleSecondaryNotesChange}
-                headerActionSlot={
-                  <button
-                    type="button"
-                    onClick={handleExportCsv}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-md bg-[#0F2547] text-white hover:bg-[#163360] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>Export as CSV</span>
-                  </button>
-                }
+                headerActionSlot={renderExportButton(
+                  'Export CSV (.csv)',
+                  handleExportStage5MatrixCsv
+                )}
               />
             </div>
           ) : (
-            /* Stages 1–4: Single Output Section */
+            /* Stages 1–4: Single Output Section with stage-specific Export (.md or .csv) */
             <DynamicOutputEditor
               title={config.outputSectionTitle}
               mode={stage.output.mode}
@@ -554,6 +668,10 @@ export function StageWorkspace({
               onChangeText={handlePrimaryTextChange}
               onChangeTable={handlePrimaryTableChange}
               onChangeNotes={handlePrimaryNotesChange}
+              headerActionSlot={renderExportButton(
+                primaryMeta.buttonLabel,
+                handleExportPrimary
+              )}
             />
           )}
         </div>

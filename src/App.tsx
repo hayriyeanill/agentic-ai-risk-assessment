@@ -15,7 +15,7 @@ import type {
 } from './types/workflow';
 import {
   createInitialStageOutputPayload,
-  exportMatrixToCsv,
+  exportStageCsv,
   serializeOutputForNextStage,
 } from './utils/documentUtils';
 
@@ -262,6 +262,33 @@ export default function App() {
         stageId,
         `Downstream stage approvals were invalidated because the output of Stage ${stageId} (${STAGE_PROMPTS_CONFIG[stageId].title}) was edited by the user.`
       );
+    });
+  };
+
+  const handleChangeOutputMode = (
+    stageId: StageId,
+    nextMode: 'text' | 'table',
+    isSecondary = false
+  ) => {
+    setStages((prev) => {
+      const current = prev[stageId];
+      const field = isSecondary ? 'secondaryMode' : 'mode';
+      return {
+        ...prev,
+        [stageId]: {
+          ...current,
+          output: {
+            ...current.output,
+            [field]: nextMode,
+          },
+          approvedOutput: current.approvedOutput
+            ? {
+                ...current.approvedOutput,
+                [field]: nextMode,
+              }
+            : null,
+        },
+      };
     });
   };
 
@@ -568,13 +595,12 @@ export default function App() {
               </div>
               <button
                 type="button"
-                onClick={() =>
-                  exportMatrixToCsv(
-                    stages[5].output.secondaryTable ?? { columns: [], rows: [] },
-                    stages[5].output.secondaryText ?? '',
-                    'revised_risk_control_matrix'
-                  )
-                }
+                onClick={() => {
+                  const approved = stages[5].approvedOutput;
+                  if (approved) {
+                    exportStageCsv(approved, 'stage_5_revised_risk_control_matrix', true);
+                  }
+                }}
                 className="px-4 py-2 text-xs font-semibold rounded-md bg-[#166534] text-white hover:bg-[#14532D] flex items-center gap-2 whitespace-nowrap shrink-0"
               >
                 <Download className="h-3.5 w-3.5" />
@@ -606,6 +632,7 @@ export default function App() {
             onResetPromptToConfig={handleResetPromptToConfig}
             onRunStage={handleRunStage}
             onUpdateOutput={handleUpdateOutput}
+            onChangeOutputMode={handleChangeOutputMode}
             onApproveAndContinue={handleApproveAndContinue}
             onJumpToStage={(id) => setActiveStageId(id)}
           />

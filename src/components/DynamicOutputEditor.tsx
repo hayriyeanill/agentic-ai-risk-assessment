@@ -1,6 +1,7 @@
 import { FileText, Plus, Table2, Trash2 } from 'lucide-react';
 import type { DynamicTableData } from '../types/workflow';
 import { markdownToTable, tableToMarkdown } from '../utils/documentUtils';
+import { FormattedContent } from './FormattedContent';
 
 interface DynamicOutputEditorProps {
   title: string;
@@ -15,6 +16,30 @@ interface DynamicOutputEditorProps {
   onChangeTable: (nextTable: DynamicTableData) => void;
   onChangeNotes?: (nextNotes: string) => void;
   headerActionSlot?: React.ReactNode;
+}
+
+function getColumnWidthClass(colName: string): string {
+  const lower = colName.toLowerCase();
+  if (
+    lower.includes('id') ||
+    lower === 'priority' ||
+    lower === 'probability' ||
+    lower === 'impact' ||
+    lower === 'control type' ||
+    lower.includes('human verification')
+  ) {
+    return 'min-w-[110px] max-w-[180px]';
+  }
+  if (
+    lower === 'field' ||
+    lower === 'risk category' ||
+    lower === 'suggested owner' ||
+    lower === 'control status' ||
+    lower === 'audit evidence'
+  ) {
+    return 'min-w-[160px] max-w-[260px]';
+  }
+  return 'min-w-[220px] max-w-[380px]';
 }
 
 export function DynamicOutputEditor({
@@ -38,7 +63,7 @@ export function DynamicOutputEditor({
 
   const handleModeSwitch = (targetMode: 'text' | 'table') => {
     if (targetMode === mode) return;
-    if (targetMode === 'table' && table.rows.length === 0 && hasText) {
+    if (targetMode === 'table' && hasText && (isEditing || table.rows.length === 0)) {
       const parsed = markdownToTable(text);
       if (parsed) {
         onChangeTable(parsed);
@@ -51,7 +76,12 @@ export function DynamicOutputEditor({
             .map((line) => [line.trim(), '']),
         });
       }
-    } else if (targetMode === 'text' && !hasText && hasTableColumns) {
+    } else if (
+      targetMode === 'text' &&
+      hasTableColumns &&
+      table.rows.length > 0 &&
+      (isEditing || !hasText)
+    ) {
       const md = tableToMarkdown(table);
       const combined = hasNotes ? `${md}\n\n${notes?.trim()}` : md;
       onChangeText(combined);
@@ -113,7 +143,7 @@ export function DynamicOutputEditor({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {headerActionSlot}
 
           <div
@@ -169,8 +199,8 @@ export function DynamicOutputEditor({
               className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
             />
           ) : hasText ? (
-            <div className="whitespace-pre-wrap text-sm text-slate-800 leading-relaxed font-sans max-h-[520px] overflow-y-auto">
-              {text}
+            <div className="font-sans max-h-[560px] overflow-y-auto pr-1">
+              <FormattedContent content={text} variant="prose" />
             </div>
           ) : (
             <div className="py-8 text-center text-sm text-slate-500">
@@ -215,7 +245,9 @@ export function DynamicOutputEditor({
                       {table.columns.map((col, colIdx) => (
                         <th
                           key={colIdx}
-                          className="px-3 py-2.5 text-xs font-semibold border-r border-white/10 last:border-r-0 min-w-[130px]"
+                          className={`px-3 py-2.5 text-xs font-semibold border-r border-white/10 last:border-r-0 ${getColumnWidthClass(
+                            col
+                          )}`}
                         >
                           {isEditing ? (
                             <div className="flex items-center gap-1.5">
@@ -266,29 +298,32 @@ export function DynamicOutputEditor({
                           <td className="px-3 py-2.5 text-xs font-mono tabular-nums text-slate-400 text-center border-r border-slate-100">
                             {rowIdx + 1}
                           </td>
-                          {table.columns.map((_, colIdx) => (
-                            <td
-                              key={colIdx}
-                              className="px-3 py-2 text-slate-800 border-r border-slate-100 last:border-r-0"
-                            >
-                              {isEditing ? (
-                                <textarea
-                                  value={row[colIdx] ?? ''}
-                                  onChange={(e) =>
-                                    handleCellChange(rowIdx, colIdx, e.target.value)
-                                  }
-                                  rows={2}
-                                  className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#0F2547]"
-                                />
-                              ) : (
-                                <div className="whitespace-pre-wrap text-xs leading-relaxed">
-                                  {row[colIdx] ?? (
-                                    <span className="text-slate-300">—</span>
-                                  )}
-                                </div>
-                              )}
-                            </td>
-                          ))}
+                          {table.columns.map((col, colIdx) => {
+                            const cellVal = row[colIdx] ?? '';
+                            return (
+                              <td
+                                key={colIdx}
+                                className={`px-3 py-2.5 text-slate-800 border-r border-slate-100 last:border-r-0 ${getColumnWidthClass(
+                                  col
+                                )}`}
+                              >
+                                {isEditing ? (
+                                  <textarea
+                                    value={cellVal}
+                                    onChange={(e) =>
+                                      handleCellChange(rowIdx, colIdx, e.target.value)
+                                    }
+                                    rows={2}
+                                    className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#0F2547]"
+                                  />
+                                ) : cellVal.trim().length > 0 ? (
+                                  <FormattedContent content={cellVal} variant="cell" />
+                                ) : (
+                                  <span className="text-slate-300 text-xs">—</span>
+                                )}
+                              </td>
+                            );
+                          })}
                           {isEditing && (
                             <td className="px-2 py-2.5 text-center">
                               <button
@@ -324,9 +359,7 @@ export function DynamicOutputEditor({
                     className="w-full rounded border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#0F2547]"
                   />
                 ) : (
-                  <div className="whitespace-pre-wrap text-xs text-slate-700 leading-relaxed">
-                    {notes}
-                  </div>
+                  <FormattedContent content={notes ?? ''} variant="notes" />
                 )}
               </div>
             )}
